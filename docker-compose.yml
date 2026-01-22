@@ -1,0 +1,91 @@
+services:
+  nginx:
+    image: nginx:alpine
+    container_name: edtech-nginx
+    ports:
+      - "80:80"
+    volumes:
+      - ./ops/nginx/default.conf:/etc/nginx/conf.d/default.conf
+    depends_on:
+      - backend-web
+      - frontend
+      - ai-service
+
+  backend-fpm:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: edtech-backend-fpm
+    working_dir: /var/www
+    volumes:
+      - ./backend:/var/www
+      - ./.env:/var/www/.env
+    depends_on:
+      - postgres
+      - redis
+
+  backend-web:
+    image: nginx:alpine
+    container_name: edtech-backend-web
+    volumes:
+      - ./backend:/var/www
+      - ./ops/nginx/laravel.conf:/etc/nginx/conf.d/default.conf
+    depends_on:
+      - backend-fpm
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: edtech-worker
+    working_dir: /var/www
+    command: php artisan queue:work --tries=3 --backoff=5
+    volumes:
+      - ./backend:/var/www
+      - ./.env:/var/www/.env
+    depends_on:
+      - backend-fpm
+      - redis
+
+  frontend:
+    image: node:20-alpine
+    container_name: edtech-frontend
+    working_dir: /app
+    volumes:
+      - ./frontend:/app
+    command: sh -lc "npm install && npm run dev -- --host"
+    ports:
+      - "5173:5173"
+
+  ai-service:
+    image: python:3.11-slim
+    container_name: edtech-ai
+    working_dir: /app
+    volumes:
+      - ./ai-service:/app
+    command: sh -lc "pip install -r requirements.txt && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+
+  postgres:
+    image: postgres:15
+    container_name: edtech-postgres
+    environment:
+      POSTGRES_DB: edtech
+      POSTGRES_USER: edtech
+      POSTGRES_PASSWORD: secret
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+
+  redis:
+    image: redis:7-alpine
+    container_name: edtech-redis
+    ports:
+      - "6379:6379"
+
+volumes:
+  pgdata:
